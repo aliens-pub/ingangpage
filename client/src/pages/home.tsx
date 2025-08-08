@@ -18,9 +18,9 @@ export default function Home() {
   const createGroupMutation = useMutation({
     mutationFn: async () => {
       const response = await apiRequest("POST", "/api/lecture-groups", {
-        title: "",
-        url: "",
-        username: "",
+        title: "새 강의",
+        url: "https://example.com",
+        username: "사용자",
       });
       return response.json();
     },
