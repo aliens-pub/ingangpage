@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation } from "@tanstack/react-query";
@@ -6,6 +6,7 @@ import { Trash2 } from "lucide-react";
 import { insertLectureGroupSchema, type LectureGroup, type InsertLectureGroup } from "@shared/schema";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { useWebSocket } from "@/hooks/use-websocket";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -33,7 +34,8 @@ const userAvatarColors = [
 
 export default function LectureGroup({ group, index }: LectureGroupProps) {
   const { toast } = useToast();
-  const [isTyping, setIsTyping] = useState(false);
+  const { sendTyping, sendStopTyping, isTyping: isUserTyping } = useWebSocket();
+  const typingTimeoutRef = useRef<Record<string, NodeJS.Timeout>>({});
   
   const form = useForm<InsertLectureGroup>({
     resolver: zodResolver(insertLectureGroupSchema),
@@ -95,10 +97,29 @@ export default function LectureGroup({ group, index }: LectureGroupProps) {
     }
   };
 
-  const simulateTyping = () => {
-    setIsTyping(true);
-    setTimeout(() => setIsTyping(false), 2000 + Math.random() * 3000);
+  const handleFieldChange = (fieldName: string, value: string) => {
+    // Send typing indicator
+    sendTyping(group.id, fieldName);
+    
+    // Clear previous timeout for this field
+    if (typingTimeoutRef.current[fieldName]) {
+      clearTimeout(typingTimeoutRef.current[fieldName]);
+    }
+    
+    // Set timeout to stop typing indicator
+    typingTimeoutRef.current[fieldName] = setTimeout(() => {
+      sendStopTyping(group.id, fieldName);
+    }, 1500);
   };
+
+  useEffect(() => {
+    return () => {
+      // Cleanup timeouts when component unmounts
+      Object.values(typingTimeoutRef.current).forEach(timeout => {
+        if (timeout) clearTimeout(timeout);
+      });
+    };
+  }, []);
 
   const statusColor = statusColors[index % statusColors.length];
   const avatarColor = userAvatarColors[index % userAvatarColors.length];
@@ -151,12 +172,15 @@ export default function LectureGroup({ group, index }: LectureGroupProps) {
                       {...field}
                       placeholder="예: React 완전정복 강의"
                       className="glass-input text-white placeholder-gray-400"
-                      onFocus={simulateTyping}
+                      onChange={(e) => {
+                        field.onChange(e);
+                        handleFieldChange('title', e.target.value);
+                      }}
                       data-testid={`input-title-${group.id}`}
                     />
                   </FormControl>
                   <FormMessage className="text-red-400 text-xs" />
-                  {isTyping && field.name === 'title' && (
+                  {isUserTyping(group.id, 'title') && (
                     <div className="typing-indicator animate-typing text-xs mt-1">
                       다른 사용자가 입력 중...
                     </div>
@@ -181,7 +205,10 @@ export default function LectureGroup({ group, index }: LectureGroupProps) {
                       type="url"
                       placeholder="https://example.com/lecture"
                       className="glass-input text-white placeholder-gray-400"
-                      onFocus={simulateTyping}
+                      onChange={(e) => {
+                        field.onChange(e);
+                        handleFieldChange('url', e.target.value);
+                      }}
                       data-testid={`input-url-${group.id}`}
                     />
                   </FormControl>
@@ -205,12 +232,15 @@ export default function LectureGroup({ group, index }: LectureGroupProps) {
                       {...field}
                       placeholder="예: 홍길동"
                       className="glass-input text-white placeholder-gray-400"
-                      onFocus={simulateTyping}
+                      onChange={(e) => {
+                        field.onChange(e);
+                        handleFieldChange('username', e.target.value);
+                      }}
                       data-testid={`input-username-${group.id}`}
                     />
                   </FormControl>
                   <FormMessage className="text-red-400 text-xs" />
-                  {isTyping && field.name === 'username' && (
+                  {isUserTyping(group.id, 'username') && (
                     <div className="typing-indicator animate-typing text-xs mt-1">
                       다른 사용자가 입력 중...
                     </div>

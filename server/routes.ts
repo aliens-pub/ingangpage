@@ -1,10 +1,48 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
+import { WebSocketServer } from "ws";
 import { storage } from "./storage";
 import { insertLectureGroupSchema } from "@shared/schema";
 import { z } from "zod";
 
+// WebSocket connection store
+const wsConnections = new Set<any>();
+
 export async function registerRoutes(app: Express): Promise<Server> {
+  const server = createServer(app);
+  
+  // Setup WebSocket server on a different path to avoid conflicts with Vite's HMR
+  const wss = new WebSocketServer({ server, path: '/ws' });
+  
+  wss.on('connection', (ws) => {
+    console.log('WebSocket client connected');
+    wsConnections.add(ws);
+    
+    ws.on('message', (message) => {
+      try {
+        const data = JSON.parse(message.toString());
+        
+        // Broadcast to all connected clients except sender
+        wsConnections.forEach(client => {
+          if (client !== ws && client.readyState === 1) { // WebSocket.OPEN = 1
+            client.send(JSON.stringify(data));
+          }
+        });
+      } catch (error) {
+        console.error('WebSocket message error:', error);
+      }
+    });
+    
+    ws.on('close', () => {
+      console.log('WebSocket client disconnected');
+      wsConnections.delete(ws);
+    });
+    
+    ws.on('error', (error) => {
+      console.error('WebSocket error:', error);
+      wsConnections.delete(ws);
+    });
+  });
   
   // Get all lecture groups
   app.get("/api/lecture-groups", async (req, res) => {
@@ -79,6 +117,5 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  const httpServer = createServer(app);
-  return httpServer;
+  return server;
 }
